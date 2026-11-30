@@ -1,0 +1,242 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>KWARD 服务端控制台</title>
+<style>
+  :root { color-scheme: dark; }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: #0a0e0f; color: #dce9e4; font: 14px/1.5 system-ui, -apple-system, "Noto Sans CJK SC", sans-serif; }
+  main { width: min(1100px, calc(100% - 28px)); margin: 0 auto; padding: 22px 0 40px; }
+  h1 { margin: 0; font-size: 22px; }
+  .sub { color: #77928b; font-size: 12px; margin: 4px 0 18px; }
+  .grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(240px, 1fr)); gap: 12px; }
+  .card { background: #111a1b; border: 1px solid #243536; border-radius: 12px; padding: 14px; }
+  .card h2 { margin: 0 0 8px; font-size: 13px; color: #8eaaa3; font-weight: 600; }
+  .pin { font: 700 34px/1.1 ui-monospace, monospace; letter-spacing: 4px; color: #9ff0c8; }
+  .muted { color: #6f8982; font-size: 12px; }
+  button { border: 1px solid #2f5550; background: #17302c; color: #d9fff4; border-radius: 7px; padding: 6px 10px; font-size: 12px; cursor: pointer; }
+  button:hover { background: #1f423b; }
+  button.danger { border-color: #6b3430; background: #3a1d1b; color: #ffb3aa; }
+  table { width: 100%; border-collapse: collapse; margin-top: 8px; font-size: 13px; }
+  th, td { text-align: left; padding: 7px 6px; border-bottom: 1px solid #1e2d2e; vertical-align: top; }
+  th { color: #77928b; font-weight: 500; font-size: 12px; }
+  td.mono, .mono { font-family: ui-monospace, monospace; font-size: 12px; }
+  .empty { color: #607a73; padding: 8px 0; }
+  #status { margin-top: 12px; min-height: 18px; color: #8fd3b8; font-size: 12px; }
+  #status.error { color: #ff9a8f; }
+  code { background: #0c1415; padding: 1px 5px; border-radius: 4px; }
+</style>
+</head>
+<body>
+<main>
+  <h1>KWARD 服务端控制台</h1>
+  <div class="sub">仅限本机访问（127.0.0.1 / ::1）。客户端配置在 <code>/config.html</code>。</div>
+
+  <div class="grid">
+    <section class="card">
+      <h2>动态 PIN</h2>
+      <div class="pin" id="pin">------</div>
+      <div class="muted">剩余 <span id="pinLeft">-</span> 秒 · 每 60 秒自动轮换</div>
+      <button id="rotate">立即轮换</button>
+    </section>
+    <section class="card">
+      <h2>服务</h2>
+      <div class="muted" id="serverInfo">-</div>
+    </section>
+    <section class="card">
+      <h2>音频</h2>
+      <div class="muted" id="audioInfo">-</div>
+      <label for="audioSource" style="display:block;margin:10px 0 4px;font-size:12px;color:#77928b">捕获输出设备</label>
+      <select id="audioSource"></select>
+      <button id="applyAudio" style="margin-top:8px">应用音频源</button>
+      <div class="muted" id="virtualInfo" style="margin-top:8px"></div>
+    </section>
+  </div>
+
+  <section class="card" style="margin-top:12px">
+    <h2>已连接客户端</h2>
+    <table>
+      <thead><tr><th>ID</th><th>来源</th><th>画面</th><th>编码</th><th>音频</th><th>操作</th></tr></thead>
+      <tbody id="clients"><tr><td colspan="6" class="empty">暂无客户端</td></tr></tbody>
+    </table>
+  </section>
+
+  <section class="card" style="margin-top:12px">
+    <h2>长期授权 token</h2>
+    <table>
+      <thead><tr><th>名称</th><th>创建时间</th><th>Token</th><th>操作</th></tr></thead>
+      <tbody id="tokens"><tr><td colspan="4" class="empty">暂无 token</td></tr></tbody>
+    </table>
+  </section>
+
+  <div id="status"></div>
+</main>
+<script>
+(() => {
+  "use strict";
+  const $ = (id) => document.getElementById(id);
+  let lastState = null;
+  let pinLeft = 0;
+  let pinTick = 0;
+
+  function status(message, error = false) {
+    $("status").textContent = message;
+    $("status").classList.toggle("error", error);
+  }
+
+  function fmtUptime(seconds) {
+    const h = Math.floor(seconds / 3600);
+    const m = Math.floor((seconds % 3600) / 60);
+    const s = seconds % 60;
+    return `${h}h ${m}m ${s}s`;
+  }
+
+  function fmtTime(epoch) {
+    if (!epoch) return "-";
+    return new Date(epoch * 1000).toLocaleString();
+  }
+
+  function esc(value) {
+    return String(value ?? "").replace(/[&<>"']/g, (ch) => ({
+      "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;",
+    }[ch]));
+  }
+
+  function render(state) {
+    lastState = state;
+    pinLeft = state.server.pinExpiresIn;
+    pinTick = Date.now();
+    $("pin").textContent = state.server.pin;
+    $("pinLeft").textContent = pinLeft;
+    $("serverInfo").textContent =
+      `HTTP ${state.server.httpPort} · WS ${state.server.wsPort}\n` +
+      `运行 ${fmtUptime(state.server.uptime)} · ${state.clients.length} 个客户端`;
+    $("audioInfo").textContent =
+      `${state.server.audioMonitor || "未捕获"}\n已发送 ${state.server.audioChunks} 个 20ms 音频包`;
+    const sourceSelect = $("audioSource");
+    const sources = state.server.audioSources || [];
+    const current = state.server.audioSource || "";
+    const previous = sourceSelect.value;
+    if (sourceSelect.dataset.list !== sources.join("|")) {
+      sourceSelect.dataset.list = sources.join("|");
+      sourceSelect.innerHTML = sources.map((name) => {
+        const label = name === "@DEFAULT_MONITOR@" ? "系统默认输出（default monitor）" :
+          (name === `${state.server.virtualSink}.monitor` ? `KWARD 虚拟音频设备（${name}）` : name);
+        return `<option value="${esc(name)}">${esc(label)}</option>`;
+      }).join("");
+    }
+    if (document.activeElement !== sourceSelect || !previous) {
+      sourceSelect.value = current;
+    }
+    $("virtualInfo").textContent =
+      `虚拟设备：${state.server.virtualSink || "未创建"}（在系统音频设置里选择它作为输出）`;
+
+    const clients = $("clients");
+    if (state.clients.length === 0) {
+      clients.innerHTML = '<tr><td colspan="6" class="empty">暂无客户端</td></tr>';
+    } else {
+      clients.innerHTML = state.clients.map((c) => `
+        <tr>
+          <td class="mono">${c.id}</td>
+          <td class="mono">${esc(c.remote)}</td>
+          <td>${c.width}x${c.height}<br><span class="muted">${esc(c.transport)} · ${esc(c.format)} · ${c.maxFps}fps · ${c.bitrate}kbps</span></td>
+          <td class="muted">${esc(c.name)}<br>pid ${c.pid ?? "-"} · ${c.framesSent ?? 0} 帧 · 丢 ${c.dropped ?? 0}</td>
+          <td>${c.audio ? "是" : "否"}</td>
+          <td><button class="danger" data-kick="${c.id}">断开</button></td>
+        </tr>`).join("");
+    }
+
+    const tokens = $("tokens");
+    if (state.tokens.length === 0) {
+      tokens.innerHTML = '<tr><td colspan="4" class="empty">暂无 token</td></tr>';
+    } else {
+      tokens.innerHTML = state.tokens.map((t) => `
+        <tr>
+          <td>${esc(t.name)}</td>
+          <td class="muted">${fmtTime(t.created)}</td>
+          <td class="mono">${esc(t.token.slice(0, 10))}…</td>
+          <td><button class="danger" data-revoke="${esc(t.token)}">吊销</button></td>
+        </tr>`).join("");
+    }
+  }
+
+  async function refresh() {
+    try {
+      const response = await fetch("/api/admin/state", { cache: "no-store" });
+      if (!response.ok) throw new Error(`HTTP ${response.status}`);
+      render(await response.json());
+    } catch (error) {
+      status(`状态获取失败：${error.message}`, true);
+    }
+  }
+
+  async function post(url, body) {
+    const response = await fetch(url, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(body || {}),
+    });
+    if (!response.ok) throw new Error(`HTTP ${response.status}`);
+    return response.json();
+  }
+
+  $("applyAudio").addEventListener("click", async () => {
+    try {
+      await post("/api/admin/audio", { source: $("audioSource").value });
+      status("音频源已切换，正在重启捕获。");
+      await refresh();
+    } catch (error) {
+      status(`切换失败：${error.message}`, true);
+    }
+  });
+
+  $("rotate").addEventListener("click", async () => {
+    try {
+      await post("/api/admin/rotate-pin");
+      status("PIN 已轮换。");
+      await refresh();
+    } catch (error) {
+      status(`轮换失败：${error.message}`, true);
+    }
+  });
+
+  document.addEventListener("click", async (event) => {
+    const kick = event.target.closest("[data-kick]");
+    if (kick) {
+      try {
+        await post("/api/admin/kick", { id: Number(kick.dataset.kick) });
+        status("已断开客户端。");
+        await refresh();
+      } catch (error) {
+        status(`断开失败：${error.message}`, true);
+      }
+      return;
+    }
+    const revoke = event.target.closest("[data-revoke]");
+    if (revoke) {
+      if (!confirm("吊销后该设备需要重新用 PIN 配对，继续？")) return;
+      try {
+        await post("/api/admin/revoke", { token: revoke.dataset.revoke });
+        status("token 已吊销。");
+        await refresh();
+      } catch (error) {
+        status(`吊销失败：${error.message}`, true);
+      }
+    }
+  });
+
+  setInterval(() => {
+    if (!lastState) return;
+    const elapsed = Math.floor((Date.now() - pinTick) / 1000);
+    const left = Math.max(0, lastState.server.pinExpiresIn - elapsed);
+    $("pinLeft").textContent = left;
+  }, 250);
+
+  refresh();
+  setInterval(refresh, 2000);
+})();
+</script>
+</body>
+</html>

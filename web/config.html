@@ -1,0 +1,195 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>KWARD 配置</title>
+<style>
+  :root { color-scheme: dark; }
+  * { box-sizing: border-box; }
+  html, body { margin: 0; min-height: 100%; background: #0b0f10; color: #d8e6e2; }
+  body {
+    font-family: system-ui, -apple-system, "Noto Sans CJK SC", sans-serif;
+    display: flex; justify-content: center; padding: 24px 14px calc(24px + env(safe-area-inset-bottom));
+  }
+  main {
+    width: min(520px, 100%); background: #121a1b; border: 1px solid #243234;
+    border-radius: 16px; padding: 20px; box-shadow: 0 18px 60px rgba(0,0,0,.6);
+  }
+  h1 { margin: 0 0 4px; font-size: 22px; letter-spacing: .5px; }
+  .sub { margin: 0 0 18px; color: #7f9a94; font-size: 13px; line-height: 1.6; }
+  label { display: block; margin: 14px 0 6px; font-size: 13px; color: #9db7b0; }
+  input[type="text"], input[type="tel"], select {
+    width: 100%; padding: 10px 11px; border-radius: 9px;
+    border: 1px solid #2d4240; background: #0c1415; color: #e7f4ef; font-size: 14px;
+  }
+  input[type="range"] { width: 100%; }
+  .row { display: flex; gap: 10px; align-items: center; }
+  .row > * { flex: 1; }
+  .check { display: flex; align-items: center; gap: 8px; margin-top: 12px; font-size: 13px; color: #b9cdc7; }
+  .check input { width: auto; }
+  button {
+    width: 100%; margin-top: 14px; padding: 11px 12px; border-radius: 9px;
+    border: 1px solid #2f5550; background: #17302c; color: #d9fff4; font-size: 14px;
+  }
+  button.primary { background: #1f6b58; border-color: #2c8a72; }
+  button.ghost { background: transparent; color: #8fa9a2; border-color: #2b3a39; }
+  #status { margin-top: 14px; min-height: 20px; font-size: 13px; line-height: 1.5; color: #8fd3b8; white-space: pre-wrap; }
+  #status.error { color: #ff9a8f; }
+  #authState { margin-top: 10px; font-size: 12px; color: #7f9a94; }
+  .hint { font-size: 12px; color: #6d8781; line-height: 1.6; margin-top: 6px; }
+  .pin-row { display: flex; gap: 10px; }
+  .pin-row input { flex: 1; }
+  .pin-row button { width: 120px; margin-top: 0; }
+</style>
+</head>
+<body>
+<main>
+  <h1>KWARD 配置</h1>
+  <p class="sub">共风-看软德 · 每个客户端一块独立扩展屏。画面页保持纯净，所有设置都在这里。</p>
+
+  <label for="server">服务器地址</label>
+  <input id="server" type="text" inputmode="url" placeholder="http://192.168.1.100:8088" autocomplete="off">
+  <div class="hint">手动输入；带 http:// 和端口。配对与连接都使用这个地址。</div>
+
+  <label for="pin">动态 PIN</label>
+  <div class="pin-row">
+    <input id="pin" type="tel" inputmode="numeric" maxlength="6" placeholder="服务器终端显示的 6 位 PIN" autocomplete="one-time-code">
+    <button id="pair">配对</button>
+  </div>
+  <div class="hint">PIN 每 60 秒在服务器终端轮换。配对成功后本设备获得长期 token，不需要再次输入 PIN。</div>
+  <div id="authState">未授权</div>
+
+  <label for="quality">画质 <span id="qualityLabel">75</span></label>
+  <input id="quality" type="range" min="20" max="100" step="5" value="75">
+
+  <label for="fps">最大帧率</label>
+  <select id="fps"><option value="60">60 fps</option><option value="30">30 fps</option></select>
+
+  <label class="check"><input id="audio" type="checkbox" checked> 传输桌面音频</label>
+
+  <button id="connect" class="primary">连接（纯净画面）</button>
+  <button id="forget" class="ghost">忘记此设备的长期授权</button>
+  <div id="status"></div>
+</main>
+
+<script>
+(() => {
+  "use strict";
+  const $ = (id) => document.getElementById(id);
+  const serverInput = $("server");
+  const pinInput = $("pin");
+  const qualityInput = $("quality");
+  const qualityLabel = $("qualityLabel");
+  const fpsSelect = $("fps");
+  const audioInput = $("audio");
+  const statusBox = $("status");
+  const authState = $("authState");
+
+  const storedServer = localStorage.getItem("kward.server") || location.origin;
+  serverInput.value = storedServer;
+  qualityInput.value = localStorage.getItem("kward.quality") || "75";
+  qualityLabel.textContent = qualityInput.value;
+  fpsSelect.value = localStorage.getItem("kward.fps") || "60";
+  audioInput.checked = localStorage.getItem("kward.audio") !== "0";
+
+  function status(message, error = false) {
+    statusBox.textContent = message;
+    statusBox.classList.toggle("error", error);
+  }
+
+  function updateAuthState() {
+    const token = localStorage.getItem("kward.token");
+    authState.textContent = token
+      ? "已长期授权：本设备 token 已保存，重启服务器后仍然有效。"
+      : "未授权：请先输入服务器终端里的动态 PIN 进行配对。";
+  }
+  updateAuthState();
+
+  function normalizeServer(value) {
+    const parsed = new URL(value.trim());
+    if (parsed.protocol !== "http:" && parsed.protocol !== "https:") {
+      throw new Error("服务器地址必须以 http:// 或 https:// 开头");
+    }
+    return parsed.origin;
+  }
+
+  async function fetchInfo(server) {
+    const response = await fetch(`${server}/api/info`, { cache: "no-store" });
+    if (!response.ok) throw new Error(`服务器返回 HTTP ${response.status}`);
+    return response.json();
+  }
+
+  qualityInput.addEventListener("input", () => {
+    qualityLabel.textContent = qualityInput.value;
+  });
+
+  $("pair").addEventListener("click", async () => {
+    status("正在连接服务器…");
+    try {
+      const server = normalizeServer(serverInput.value);
+      const info = await fetchInfo(server);
+      const pin = pinInput.value.trim();
+      if (!/^\d{6}$/.test(pin)) throw new Error("请输入 6 位数字 PIN");
+      const response = await fetch(`${server}/api/pair`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ pin, name: navigator.userAgent.slice(0, 100) }),
+      });
+      const data = await response.json().catch(() => ({}));
+      if (!response.ok) throw new Error(data.error === "bad pin" ? "PIN 错误或已轮换，请重试" : `配对失败：HTTP ${response.status}`);
+      localStorage.setItem("kward.server", server);
+      localStorage.setItem("kward.wsPort", String(info.wsPort || 8765));
+      localStorage.setItem("kward.token", data.token);
+      updateAuthState();
+      status("配对成功，长期授权已保存。可以点“连接”。");
+      pinInput.value = "";
+    } catch (error) {
+      status(`配对失败：${error.message}`, true);
+    }
+  });
+
+  $("connect").addEventListener("click", () => {
+    try {
+      const server = normalizeServer(serverInput.value);
+      const token = localStorage.getItem("kward.token");
+      if (!token) throw new Error("还没有长期授权，请先用 PIN 配对");
+      const wsPort = Number(localStorage.getItem("kward.wsPort") || 8765);
+      localStorage.setItem("kward.server", server);
+      localStorage.setItem("kward.quality", qualityInput.value);
+      localStorage.setItem("kward.fps", fpsSelect.value);
+      localStorage.setItem("kward.audio", audioInput.checked ? "1" : "0");
+      const params = new URLSearchParams({
+        token,
+        server,
+        wsPort: String(wsPort),
+        q: qualityInput.value,
+        fps: fpsSelect.value,
+        audio: audioInput.checked ? "1" : "0",
+      });
+      location.href = `${server}/#${params.toString()}`;
+    } catch (error) {
+      status(`连接失败：${error.message}`, true);
+    }
+  });
+
+  $("forget").addEventListener("click", () => {
+    localStorage.removeItem("kward.token");
+    updateAuthState();
+    status("已删除本机长期 token；服务器端记录仍在，可在服务器清理。");
+  });
+
+  const reason = new URLSearchParams(location.search).get("error");
+  if (reason === "auth") {
+    status("授权失效（服务器可能换了 token 表），请重新用 PIN 配对。", true);
+  } else if (reason === "codec") {
+    status("这个浏览器没有可用的 H.264 解码器（WebCodecs/MSE 都不可用）。", true);
+  } else if (reason === "server") {
+    status("服务器地址无效，请重新填写。", true);
+  } else if (reason === "mse") {
+    status("MSE 播放失败，请重试或换用 Chrome/Edge。", true);
+  }
+})();
+</script>
+</body>
+</html>

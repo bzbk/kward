@@ -1,0 +1,140 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>KWARD — 把 KDE Wayland 桌面投到 Android 和浏览器</title>
+<meta name="description" content="KWARD 把 Android 设备和浏览器变成 KDE Plasma Wayland 的独立扩展屏，使用 WebRTC/UDP 和虚拟音频设备。">
+<style>
+  :root { color-scheme: dark; --bg:#07111d; --card:rgba(14,31,48,.82); --line:#1c3750; --text:#e7f2f8; --muted:#9bb0c2; --accent:#5eead4; --accent2:#8ab4ff; }
+  * { box-sizing:border-box; }
+  body { margin:0; font:16px/1.7 ui-sans-serif,system-ui,-apple-system,"Segoe UI",Roboto,"Noto Sans CJK SC",sans-serif; color:var(--text); background:radial-gradient(900px 500px at 10% -10%,rgba(94,234,212,.16),transparent 60%),radial-gradient(800px 500px at 100% 0%,rgba(138,180,255,.14),transparent 55%),linear-gradient(180deg,#07111d,#081522 45%,#07111d); }
+  a { color:var(--accent); text-decoration:none; } a:hover { text-decoration:underline; }
+  .wrap { width:min(1080px,calc(100% - 40px)); margin:0 auto; }
+  header { position:sticky; top:0; z-index:10; backdrop-filter:blur(14px); background:rgba(7,17,29,.75); border-bottom:1px solid rgba(28,55,80,.7); }
+  nav { display:flex; align-items:center; gap:20px; min-height:64px; }
+  .brand { font-weight:800; letter-spacing:.06em; color:var(--text); font-size:18px; } .brand span { color:var(--accent); }
+  .links { display:flex; gap:16px; margin-left:auto; flex-wrap:wrap; } .links a { color:var(--muted); font-size:14px; }
+  .lang { border:1px solid var(--line); border-radius:999px; padding:5px 11px; }
+  .hero { padding:78px 0 48px; }
+  .badges { display:flex; flex-wrap:wrap; gap:8px; margin-bottom:22px; }
+  .badge { font-size:12px; color:var(--muted); border:1px solid var(--line); background:rgba(13,27,42,.8); border-radius:999px; padding:5px 10px; }
+  .badge.live { color:var(--accent); border-color:rgba(94,234,212,.35); }
+  h1 { font-size:clamp(38px,7vw,70px); line-height:1.05; letter-spacing:-.04em; margin:0 0 22px; } h1 em { font-style:normal; color:var(--accent); }
+  .lede { font-size:clamp(17px,2.1vw,20px); color:var(--muted); max-width:760px; margin:0 0 28px; }
+  .actions { display:flex; flex-wrap:wrap; gap:12px; margin-bottom:38px; }
+  .btn { display:inline-flex; align-items:center; gap:8px; padding:11px 18px; border-radius:10px; font-weight:700; font-size:14px; border:1px solid var(--line); color:var(--text); background:rgba(14,31,48,.8); }
+  .btn:hover { text-decoration:none; border-color:#315879; } .btn.primary { background:linear-gradient(135deg,#5eead4,#8ab4ff); color:#04121c; border:0; }
+  .hero-grid { display:grid; grid-template-columns:1.25fr .75fr; gap:20px; }
+  .frame { border:1px solid var(--line); border-radius:18px; background:#050c14; overflow:hidden; box-shadow:0 24px 70px rgba(0,0,0,.35); }
+  .frame img { display:block; width:100%; height:auto; } .frame .cap { padding:10px 14px; color:var(--muted); font-size:12px; border-top:1px solid var(--line); }
+  .side { border:1px solid var(--line); border-radius:18px; background:var(--card); padding:22px; } .side h3 { margin:0 0 12px; font-size:15px; }
+  .side ul { margin:0; padding-left:18px; color:var(--muted); font-size:14px; } .side li { margin:7px 0; }
+  section { padding:50px 0; } h2 { font-size:clamp(25px,4vw,36px); letter-spacing:-.03em; margin:0 0 12px; }
+  .lede2 { color:var(--muted); max-width:720px; margin:0 0 24px; }
+  .kicker { color:var(--accent); font-size:12px; letter-spacing:.12em; text-transform:uppercase; margin-bottom:8px; }
+  .grid { display:grid; grid-template-columns:repeat(3,1fr); gap:14px; }
+  .card { border:1px solid var(--line); border-radius:14px; padding:20px; background:var(--card); } .card h3 { margin:0 0 8px; font-size:16px; } .card p { margin:0; color:var(--muted); font-size:14px; }
+  pre { margin:0; padding:18px; overflow:auto; border-radius:14px; background:#040a11; border:1px solid var(--line); color:#cfe3ef; font:13px/1.7 ui-monospace,SFMono-Regular,Menlo,Consolas,monospace; }
+  .two { display:grid; grid-template-columns:1fr 1fr; gap:16px; }
+  .download { display:flex; flex-direction:column; justify-content:space-between; border:1px solid var(--line); border-radius:16px; padding:20px; background:var(--card); } .download h3 { margin:0; font-size:18px; } .download p { margin:4px 0 10px; color:var(--muted); font-size:14px; } .meta { color:var(--muted); font-size:12px; }
+  .note { color:var(--muted); font-size:13px; margin-top:12px; }
+  footer { border-top:1px solid var(--line); padding:28px 0 46px; color:var(--muted); font-size:13px; } footer .row { display:flex; flex-wrap:wrap; gap:14px; justify-content:space-between; }
+  code { color:#d8f7f1; }
+  @media(max-width:850px){ .hero-grid,.two,.grid{grid-template-columns:1fr} .links{display:none} .hero{padding-top:52px} }
+</style>
+</head>
+<body>
+<header><div class="wrap"><nav>
+  <a class="brand" href="./">KW<span>ARD</span></a>
+  <div class="links">
+    <a href="#features">功能</a><a href="#architecture">架构</a><a href="#start">快速开始</a><a href="#downloads">下载</a>
+    <a href="https://github.com/bzbk/kward">GitHub</a><a href="https://gitea.gofor.ltd/GoforStudio/kward">Gitea</a>
+    <a class="lang" href="index.html">English</a>
+  </div>
+</nav></div></header>
+
+<main>
+  <div class="wrap hero">
+    <div class="badges"><span class="badge live">v0.4.1</span><span class="badge">KDE Plasma Wayland</span><span class="badge">WebRTC / UDP</span><span class="badge">Android + Web</span><span class="badge">GPL-2.0-or-later</span></div>
+    <h1>你的 KDE 桌面。<br>投到<em>任意屏幕。</em></h1>
+    <p class="lede">KWARD 把 Android 平板和浏览器变成 KDE Plasma Wayland 的独立扩展屏。每个客户端一块自己的虚拟输出，不是镜像；视频和音频走低延迟 WebRTC，并带虚拟音频设备。</p>
+    <div class="actions"><a class="btn primary" href="#downloads">下载客户端</a><a class="btn" href="https://github.com/bzbk/kward">GitHub 源码</a><a class="btn" href="#start">从源码构建</a></div>
+    <div class="hero-grid">
+      <div class="frame"><img src="screenshots/webrtc-desktop.png" alt="KWARD 以 60fps 显示 KDE 桌面"><div class="cap">纯净画面：只有视频，没有 HUD 或按钮。WebRTC 路径 60fps。</div></div>
+      <aside class="side"><h3>为什么用 KWARD</h3><ul>
+        <li>每个客户端一块独立虚拟屏</li><li>视频和音频是两条独立 WHEP 流</li><li>虚拟设备可在 KDE 音频设置中选择</li>
+        <li>动态 PIN 配对 + 长期 token</li><li>仅本机可访问的管理控制台</li><li>内置 MediaMTX 的 AppImage 服务端</li>
+      </ul></aside>
+    </div>
+  </div>
+
+  <section id="features"><div class="wrap">
+    <div class="kicker">功能</div><h2>为真正的扩展屏而做</h2>
+    <p class="lede2">不是镜像，也不是另一个 VNC 窗口。每个客户端在 Plasma 里就是一块真实输出，有自己的采集和编码。</p>
+    <div class="grid">
+      <div class="card"><h3>独立输出</h3><p>每个客户端创建一个 KWin 虚拟输出，分辨率、帧率和码率单独协商。</p></div>
+      <div class="card"><h3>WebRTC/UDP</h3><p>H.264 视频和 Opus 音频走两条独立 WHEP 流；WebSocket 只传控制和鉴权。</p></div>
+      <div class="card"><h3>低延迟</h3><p>30 帧 GOP、速度优先 VAAPI 编码、视频 0ms / 音频 20ms 播放目标。</p></div>
+      <div class="card"><h3>虚拟音频</h3><p>系统输出选择 <code>KWARD Virtual Audio</code>，或捕获默认输出/任意 monitor。</p></div>
+      <div class="card"><h3>纯净画面</h3><p>显示页没有 HUD、按钮或浮层，所有设置都在独立配置页。</p></div>
+      <div class="card"><h3>本机管理</h3><p>在 <code>127.0.0.1:8088/admin</code> 轮换 PIN、查看客户端、吊销 token、切换音频源。</p></div>
+    </div>
+  </div></section>
+
+  <section id="architecture"><div class="wrap">
+    <div class="kicker">架构</div><h2>一次采集，两条媒体路径</h2>
+    <p class="lede2">音视频刻意解耦，音频输入不会拖慢视频渲染。</p>
+    <pre>客户端 ── 注册/控制 ──> Gateway
+                          ├─ Capture: KWin 虚拟输出 → H.264
+                          │    ├─ ffmpeg video: H.264 copy  → RTSP video path
+                          │    └─ ffmpeg audio: Pulse → Opus → RTSP audio path
+                          │         └─ MediaMTX → 两条 WHEP → 浏览器
+                          └─ 回退: H.264/PCM over WebSocket → WebCodecs/MSE</pre>
+    <p class="note">AppImage 内置 gateway、capture、Web UI 和 MediaMTX；宿主仍需 KDE Wayland/KWin、PipeWire、GStreamer/VAAPI 和 ffmpeg。</p>
+  </div></section>
+
+  <section id="start"><div class="wrap">
+    <div class="kicker">快速开始</div><h2>从源码运行服务端</h2>
+    <div class="two">
+      <div><pre>git clone https://github.com/bzbk/kward.git
+cd kward
+
+cmake -S server/spike -B server/spike/build
+cmake --build server/spike/build -j4
+
+./electron/scripts/fetch-mediamtx.sh
+python3 server/gateway.py</pre><p class="note">在 Arch Linux 上测试。需先装 PipeWire、GStreamer VAAPI 插件、ffmpeg、CMake、Python 和 <code>websockets</code>。</p></div>
+      <div><pre># 构建 AppImage
+cd electron
+npm install
+./scripts/fetch-mediamtx.sh
+./scripts/build-gateway.sh
+npx electron-builder --linux AppImage</pre><p class="note">也可以直接下载下方 Releases 里的 AppImage。</p></div>
+    </div>
+    <p class="note">打开 <code>http://&lt;服务器IP&gt;:8088/config.html</code>，填服务器地址和 gateway 打印的 6 位 PIN。第一次进入画面点一下屏幕启用音频/全屏。</p>
+  </div></section>
+
+  <section id="downloads"><div class="wrap">
+    <div class="kicker">下载</div><h2>客户端</h2>
+    <p class="lede2">服务端和 Android 客户端同一版本发布。AppImage 除宿主多媒体依赖外自带运行所需组件。</p>
+    <div class="two">
+      <div class="download"><div><h3>KWARD Server</h3><p>KDE Plasma Wayland 的 Electron AppImage，内置 gateway、capture、Web UI 和 MediaMTX。</p><div class="meta">Linux x86_64 · AppImage · 约 178 MB · v0.4.1</div></div><div class="actions" style="margin:14px 0 0"><a class="btn primary" href="https://github.com/bzbk/kward/releases/latest/download/KWARD-Server-0.4.1-x86_64.AppImage">GitHub 下载</a><a class="btn" href="https://gitea.gofor.ltd/GoforStudio/kward/releases">Gitea Release</a></div></div>
+      <div class="download"><div><h3>KWARD Android</h3><p>Android 客户端，支持 WebRTC 播放和 MSE 回退；配置服务器地址后配对一次。</p><div class="meta">Android 5.0+ · APK · 约 13 KB · v0.4.1</div></div><div class="actions" style="margin:14px 0 0"><a class="btn primary" href="https://github.com/bzbk/kward/releases/latest/download/KWARD-Android-0.4.1.apk">GitHub 下载</a><a class="btn" href="https://gitea.gofor.ltd/GoforStudio/kward/releases">Gitea Release</a></div></div>
+    </div>
+    <p class="note">Android APK 为调试签名，可直接安装，需允许“安装未知应用”。AppImage 未做代码签名。</p>
+  </div></section>
+
+  <section><div class="wrap">
+    <div class="kicker">文档</div><h2>了解内部实现</h2>
+    <div class="grid">
+      <div class="card"><h3><a href="https://github.com/bzbk/kward/blob/main/docs/ARCHITECTURE.md">架构</a></h3><p>组件、虚拟输出、采集和 gateway 生命周期。</p></div>
+      <div class="card"><h3><a href="https://github.com/bzbk/kward/blob/main/docs/WEBRTC.md">WebRTC 与音频</a></h3><p>WHEP 路径、MediaMTX、虚拟音频和回退行为。</p></div>
+      <div class="card"><h3><a href="https://github.com/bzbk/kward/blob/main/docs/M1-M2.md">实测记录</a></h3><p>延迟、帧率和实现历史。</p></div>
+    </div>
+  </div></section>
+</main>
+
+<footer><div class="wrap row"><div>KWARD · 独立实现 · GPL-2.0-or-later</div><div><a href="https://github.com/bzbk/kward">GitHub</a> · <a href="https://gitea.gofor.ltd/GoforStudio/kward">Gitea</a> · <a href="https://github.com/bzbk/kward/blob/main/LICENSE">许可证</a></div></div></footer>
+</body>
+</html>

@@ -1,0 +1,24 @@
+build/
+*.h264
+*.log
+__pycache__/
+node_modules/
+android/debug.keystore
+electron/node_modules/
+electron/dist/
+electron/package-lock.json.bak
+server/dist/
+server/build-gateway/
+*.spec
+server/vendor/mediamtx
+
+# local test certificates and runtime secrets
+auto.crt
+auto.key
+*.pem
+*.key
+tokens.json
+mediamtx.yml
+
+# local release staging
+release/

@@ -1,0 +1,68 @@
+{
+  "name": "kward-server",
+  "version": "0.4.1",
+  "description": "KWARD Server — KDE Wayland virtual display server with PIN pairing, audio and a local admin console",
+  "main": "main.js",
+  "author": "GoFor",
+  "license": "GPL-2.0-or-later",
+  "scripts": {
+    "start": "electron .",
+    "start:headless": "electron . --headless",
+    "build:gateway": "bash scripts/build-gateway.sh",
+    "pack": "electron-builder --dir",
+    "dist": "npm run build:gateway && electron-builder"
+  },
+  "devDependencies": {
+    "electron": "45.5.0",
+    "electron-builder": "26.18.0"
+  },
+  "build": {
+    "appId": "ltd.gofor.kward.server",
+    "productName": "KWARD Server",
+    "artifactName": "KWARD-Server-${version}-${arch}.${ext}",
+    "asar": true,
+    "directories": {
+      "output": "dist",
+      "buildResources": "assets"
+    },
+    "files": [
+      "main.js",
+      "package.json",
+      "assets/icon.png",
+      "assets/tray.png"
+    ],
+    "extraResources": [
+      {
+        "from": "../server/vendor/mediamtx",
+        "to": "mediamtx/mediamtx"
+      },
+      {
+        "from": "../server/dist/kward-gateway",
+        "to": "gateway/kward-gateway"
+      },
+      {
+        "from": "../server/spike/build/kward-spike",
+        "to": "capture/kward-spike"
+      },
+      {
+        "from": "../web",
+        "to": "web",
+        "filter": [
+          "**/*"
+        ]
+      }
+    ],
+    "linux": {
+      "target": [
+        "AppImage"
+      ],
+      "category": "Network",
+      "icon": "assets/icon.png",
+      "executableName": "kward-server",
+      "synopsis": "KDE Wayland virtual display server",
+      "description": "KWARD Server turns Android/Web clients into independent KDE Plasma Wayland extended displays, with PIN pairing, long-term tokens and desktop audio.",
+      "syncDesktopName": true
+    }
+  },
+  "desktopName": "kward-server.desktop"
+}

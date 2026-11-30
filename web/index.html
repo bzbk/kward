@@ -1,0 +1,547 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>KWARD</title>
+<style>
+  :root { color-scheme: dark; }
+  * { box-sizing: border-box; }
+  html, body { margin: 0; width: 100%; height: 100%; background: #000; overflow: hidden; }
+  body { cursor: none; }
+  #stage { position: fixed; inset: 0; display: flex; align-items: center; justify-content: center; background: #000; }
+  #screen, #video {
+    max-width: 100vw; max-height: 100vh; width: auto; height: auto;
+    background: #000; outline: none;
+  }
+  #video { display: none; }
+  #audio { display: none; }
+  #video::-webkit-media-controls,
+  #video::-webkit-media-controls-start-playback-button,
+  #video::-webkit-media-controls-overlay-play-button { display: none !important; }
+</style>
+</head>
+<body>
+<div id="stage">
+  <canvas id="screen" width="1920" height="1200"></canvas>
+  <video id="video" playsinline muted autoplay></video>
+  <audio id="audio" playsinline autoplay></audio>
+</div>
+<script>
+(() => {
+  "use strict";
+  const canvas = document.getElementById("screen");
+  const ctx = canvas.getContext("2d", { alpha: false });
+  const video = document.getElementById("video");
+  const audioElement = document.getElementById("audio");
+
+  const hash = new URLSearchParams(location.hash.slice(1));
+  if (hash.get("token")) {
+    localStorage.setItem("kward.token", hash.get("token"));
+    for (const key of ["server", "wsPort", "q", "fps", "audio"]) {
+      if (hash.get(key) !== null) {
+        const target = key === "q" ? "quality" : key;
+        localStorage.setItem(`kward.${target}`, hash.get(key));
+      }
+    }
+    history.replaceState(null, "", location.pathname);
+  }
+
+  const config = {
+    server: localStorage.getItem("kward.server") || "",
+    wsPort: Number(localStorage.getItem("kward.wsPort") || 8765),
+    token: localStorage.getItem("kward.token") || "",
+    quality: Number(localStorage.getItem("kward.quality") || 75),
+    fps: Number(localStorage.getItem("kward.fps") || 60),
+    audio: localStorage.getItem("kward.audio") !== "0",
+  };
+
+  const params = new URLSearchParams(location.search);
+  const webrtcSupported = typeof RTCPeerConnection !== "undefined" && params.get("transport") !== "socket";
+
+  if (!config.server || !config.token) {
+    location.replace("/config.html");
+    return;
+  }
+
+  let serverUrl;
+  try {
+    serverUrl = new URL(config.server);
+  } catch {
+    location.replace("/config.html?error=server");
+    return;
+  }
+
+  const wsUrl = `ws://${serverUrl.hostname}:${config.wsPort}/?token=${encodeURIComponent(config.token)}`;
+
+  let mode = webrtcSupported ? "webrtc" : null;
+  let webrtcPc = null;
+  let webrtcPath = null;
+  let webrtcState = "";
+  let webrtcAudioPc = null;
+  let webrtcAudioPath = null;
+  let webrtcAudioState = "";
+  let fallbackInProgress = false;
+  let decoder = null;
+  let needKey = true;
+  let ws = null;
+  let frames = 0;
+  let audioPackets = 0;
+  let lastAudioRms = 0;
+  let audioCtx = null;
+  let nextAudioTime = 0;
+  let mediaSource = null;
+  let sourceBuffer = null;
+  let mseQueue = [];
+  let latestWallUs = 0;
+
+  function fail(reason) {
+    location.replace(`/config.html?error=${encodeURIComponent(reason)}`);
+  }
+
+  function drawFrame(frame) {
+    ctx.drawImage(frame, 0, 0, canvas.width, canvas.height);
+    frame.close();
+    frames++;
+  }
+
+  function onDecoderError(error) {
+    console.error("decode", error);
+    needKey = true;
+  }
+
+  async function ensureAudio() {
+    if (!config.audio) return;
+    if (!audioCtx) {
+      try {
+        audioCtx = new AudioContext({ sampleRate: 48000 });
+        nextAudioTime = 0;
+      } catch (error) {
+        console.warn("AudioContext", error);
+        return;
+      }
+    }
+    if (audioCtx.state === "suspended") {
+      audioCtx.resume().catch(() => {});
+    }
+  }
+
+  function playAudio(bytes) {
+    ensureAudio();
+    if (!audioCtx || audioCtx.state !== "running" || bytes.byteLength < 4) return;
+
+    const samples = new Int16Array(bytes.buffer, bytes.byteOffset, Math.floor(bytes.byteLength / 2));
+    const frameCount = Math.floor(samples.length / 2);
+    if (frameCount === 0) return;
+
+    const buffer = audioCtx.createBuffer(2, frameCount, 48000);
+    const left = buffer.getChannelData(0);
+    const right = buffer.getChannelData(1);
+    let sum = 0;
+    for (let i = 0; i < frameCount; i++) {
+      const l = samples[i * 2] / 32768;
+      const r = samples[i * 2 + 1] / 32768;
+      left[i] = l;
+      right[i] = r;
+      sum += l * l + r * r;
+    }
+    lastAudioRms = Math.sqrt(sum / (frameCount * 2));
+    audioPackets++;
+
+    const source = audioCtx.createBufferSource();
+    source.buffer = buffer;
+    source.connect(audioCtx.destination);
+
+    const now = audioCtx.currentTime;
+    if (nextAudioTime < now + 0.02) {
+      nextAudioTime = now + 0.08;
+    }
+    source.start(nextAudioTime);
+    nextAudioTime += frameCount / 48000;
+  }
+
+  const webCodecsConfigs = [
+    { codec: "avc1.640028", avc: { format: "annexb" }, optimizeForLatency: true },
+    { codec: "avc1.4d0028", avc: { format: "annexb" }, optimizeForLatency: true },
+    { codec: "avc1.42E01E", avc: { format: "annexb" }, optimizeForLatency: true },
+  ];
+
+  function setupMse() {
+    mode = "mse";
+    canvas.style.display = "none";
+    video.style.display = "block";
+    mediaSource = new MediaSource();
+    video.src = URL.createObjectURL(mediaSource);
+    mediaSource.addEventListener("sourceopen", () => {
+      try {
+        sourceBuffer = mediaSource.addSourceBuffer('video/mp4; codecs="avc1.640028"');
+        sourceBuffer.addEventListener("updateend", pumpMse);
+      } catch (error) {
+        fail("mse");
+        return;
+      }
+      pumpMse();
+    });
+    video.play().catch(() => {});
+    video.addEventListener("loadedmetadata", () => video.play().catch(() => {}));
+    if (video.requestVideoFrameCallback) {
+      const countFrame = () => {
+        frames++;
+        video.requestVideoFrameCallback(countFrame);
+      };
+      video.requestVideoFrameCallback(countFrame);
+    }
+  }
+
+  function appendMse(data) {
+    mseQueue.push(data);
+    if (mseQueue.length > 120) mseQueue.splice(0, mseQueue.length - 120);
+    pumpMse();
+  }
+
+  function pumpMse() {
+    if (!sourceBuffer || sourceBuffer.updating || mseQueue.length === 0) return;
+    try {
+      sourceBuffer.appendBuffer(mseQueue.shift());
+    } catch (error) {
+      mseQueue = [];
+      fail("mse");
+    }
+  }
+
+  async function configureWebCodecs() {
+    if (typeof VideoDecoder === "undefined") return false;
+    for (const cfg of webCodecsConfigs) {
+      try {
+        const support = await VideoDecoder.isConfigSupported(cfg);
+        if (!support.supported) continue;
+        decoder = new VideoDecoder({ output: drawFrame, error: onDecoderError });
+        decoder.configure(cfg);
+        mode = "webcodecs";
+        return true;
+      } catch (error) {
+        console.warn("WebCodecs", cfg.codec, error);
+      }
+    }
+    return false;
+  }
+
+  async function setupSocketPlayback(format) {
+    if (format === "mse") {
+      setupMse();
+      return true;
+    }
+    if (await configureWebCodecs()) return true;
+    if (window.MediaSource && MediaSource.isTypeSupported('video/mp4; codecs="avc1.640028"')) {
+      setupMse();
+      return true;
+    }
+    fail("codec");
+    return false;
+  }
+
+  async function setupPlayback() {
+    if (mode === "webrtc") return;
+    await setupSocketPlayback(params.get("transport") === "mse" ? "mse" : "annexb");
+  }
+
+  async function fallbackToSocket() {
+    if (fallbackInProgress) return;
+    fallbackInProgress = true;
+    if (webrtcPc) {
+      webrtcPc.close();
+      webrtcPc = null;
+      webrtcPath = null;
+    }
+    if (webrtcAudioPc) {
+      webrtcAudioPc.close();
+      webrtcAudioPc = null;
+      webrtcAudioPath = null;
+    }
+    audioElement.srcObject = null;
+    mode = null;
+    const ok = await setupSocketPlayback("annexb");
+    if (ok && ws && ws.readyState === WebSocket.OPEN) {
+      sendRegister();
+    }
+  }
+
+  function tuneReceiver(receiver) {
+    const audio = receiver.track.kind === "audio";
+    const targetMs = audio ? 20 : 0;
+    try { receiver.jitterBufferTarget = targetMs; } catch (error) { /* older WebView */ }
+    try { receiver.playoutDelayHint = targetMs / 1000; } catch (error) { /* older Chrome */ }
+  }
+
+  async function connectWhep(pc, path, port) {
+    const offer = await pc.createOffer();
+    await pc.setLocalDescription(offer);
+    const url = `http://${location.hostname}:${port}/${path}/whep`;
+    for (let attempt = 0; attempt < 60; attempt++) {
+      try {
+        const response = await fetch(url, {
+          method: "POST",
+          headers: { "Content-Type": "application/sdp" },
+          body: offer.sdp,
+        });
+        if (response.ok) {
+          await pc.setRemoteDescription({ type: "answer", sdp: await response.text() });
+          pc.getReceivers().forEach(tuneReceiver);
+          return true;
+        }
+      } catch (error) {
+        console.warn("WHEP", error);
+      }
+      await new Promise((resolve) => setTimeout(resolve, 250));
+    }
+    return false;
+  }
+
+  async function startWebRTCAudio(message) {
+    if (!message.webrtcAudioPath) return;
+    if (webrtcAudioPc && webrtcAudioPath === message.webrtcAudioPath) return;
+    if (webrtcAudioPc) {
+      webrtcAudioPc.close();
+      webrtcAudioPc = null;
+    }
+    webrtcAudioPath = message.webrtcAudioPath;
+
+    const pc = new RTCPeerConnection();
+    webrtcAudioPc = pc;
+    pc.addTransceiver("audio", { direction: "recvonly" });
+    pc.ontrack = (event) => {
+      tuneReceiver(event.receiver);
+      audioElement.srcObject = event.streams[0];
+      audioElement.play().catch(() => {});
+    };
+    pc.onconnectionstatechange = () => {
+      webrtcAudioState = pc.connectionState;
+    };
+
+    if (!(await connectWhep(pc, message.webrtcAudioPath, message.webrtcPort))) {
+      console.warn("audio WHEP failed");
+    }
+  }
+
+  async function startWebRTC(message) {
+    if (!message.webrtcPath) {
+      await fallbackToSocket();
+      return;
+    }
+    const audioPath = message.audio ? (message.webrtcAudioPath || null) : null;
+    if (webrtcPc && webrtcPath === message.webrtcPath && webrtcAudioPath === audioPath) return;
+    if (webrtcPc) {
+      webrtcPc.close();
+      webrtcPc = null;
+    }
+    if (webrtcAudioPc) {
+      webrtcAudioPc.close();
+      webrtcAudioPc = null;
+    }
+    webrtcAudioPath = null;
+
+    mode = "webrtc";
+    webrtcPath = message.webrtcPath;
+    canvas.style.display = "none";
+    video.style.display = "block";
+    video.muted = true;
+    video.controls = false;
+    video.playsInline = true;
+    audioElement.controls = false;
+
+    const separateAudio = Boolean(audioPath);
+    const pc = new RTCPeerConnection();
+    webrtcPc = pc;
+    if (video.requestVideoFrameCallback) {
+      const countFrame = () => {
+        frames++;
+        video.requestVideoFrameCallback(countFrame);
+      };
+      video.requestVideoFrameCallback(countFrame);
+    }
+    pc.addTransceiver("video", { direction: "recvonly" });
+    if (!separateAudio && message.audio) {
+      pc.addTransceiver("audio", { direction: "recvonly" });
+      video.muted = false;
+    }
+    pc.ontrack = (event) => {
+      tuneReceiver(event.receiver);
+      if (event.track.kind === "video" || !separateAudio) {
+        video.srcObject = event.streams[0];
+        video.play().catch(() => {});
+      }
+    };
+    pc.onconnectionstatechange = () => {
+      webrtcState = pc.connectionState;
+      if (pc.connectionState === "failed") {
+        fallbackToSocket();
+      }
+    };
+
+    if (!(await connectWhep(pc, message.webrtcPath, message.webrtcPort))) {
+      await fallbackToSocket();
+      return;
+    }
+    video.play().catch(() => {});
+    if (message.audio && audioPath) {
+      await startWebRTCAudio(message);
+    }
+  }
+
+  function parsePacket(buffer) {
+    if (buffer.byteLength < 21) return null;
+    const view = new DataView(buffer);
+    const length = view.getUint32(0, true);
+    const pts = Number(view.getBigUint64(4, true));
+    const wallUs = Number(view.getBigUint64(12, true));
+    const flags = view.getUint8(20);
+    if (buffer.byteLength < 21 + length) return null;
+    return { length, pts, wallUs, flags, data: new Uint8Array(buffer, 21, length) };
+  }
+
+  function sendRegister() {
+    if (!ws || ws.readyState !== WebSocket.OPEN) return;
+    const display = {
+      width: screen.width,
+      height: screen.height,
+      dpr: window.devicePixelRatio || 1,
+      maxFps: config.fps,
+      quality: config.quality,
+      audio: config.audio,
+      transport: mode === "webrtc" ? "webrtc" : (mode === "mse" ? "mse" : "webcodecs"),
+      orientation: screen.orientation ? screen.orientation.type : null,
+    };
+    ws.send(JSON.stringify({ t: "register", display }));
+  }
+
+  function connect() {
+    ws = new WebSocket(wsUrl);
+    ws.binaryType = "arraybuffer";
+
+    ws.onopen = () => {
+      sendRegister();
+    };
+
+    ws.onmessage = async (event) => {
+      if (typeof event.data === "string") {
+        try {
+          const message = JSON.parse(event.data);
+          if (message.t === "config") {
+            if (message.width && message.height) {
+              canvas.width = message.width;
+              canvas.height = message.height;
+            }
+            if (message.transport === "webrtc") {
+              await startWebRTC(message);
+            } else if (mode === "webrtc") {
+              await setupSocketPlayback(message.format === "mse" ? "mse" : "annexb");
+            }
+          }
+        } catch (error) {
+          console.warn("message", error);
+        }
+        return;
+      }
+
+      if (mode === "webrtc") return;
+      const packet = parsePacket(event.data);
+      if (!packet) return;
+      latestWallUs = packet.wallUs;
+
+      if (packet.flags & 0x02) {
+        playAudio(packet.data.slice());
+        return;
+      }
+
+      if (mode === "mse") {
+        appendMse(packet.data.slice());
+        return;
+      }
+
+      if (!decoder || decoder.state !== "configured") return;
+      if (needKey) {
+        if (!(packet.flags & 1)) return;
+        needKey = false;
+      }
+      try {
+        decoder.decode(new EncodedVideoChunk({
+          type: (packet.flags & 1) ? "key" : "delta",
+          timestamp: packet.pts,
+          data: packet.data,
+        }));
+      } catch (error) {
+        needKey = true;
+      }
+    };
+
+    ws.onclose = (event) => {
+      if (event.code === 4001) {
+        localStorage.removeItem("kward.token");
+        fail("auth");
+        return;
+      }
+      setTimeout(connect, 1000);
+    };
+
+    ws.onerror = () => {};
+  }
+
+  document.addEventListener("pointerdown", () => {
+    ensureAudio();
+    video.play().catch(() => {});
+    audioElement.play().catch(() => {});
+    if (!document.fullscreenElement) {
+      document.documentElement.requestFullscreen?.().catch(() => {});
+    }
+  }, { once: true });
+
+  window.__kwardWebrtcStats = async () => {
+    const pcs = [webrtcPc, webrtcAudioPc].filter(Boolean);
+    if (pcs.length === 0) return null;
+    const result = { receivers: [] };
+    for (const pc of pcs) {
+      const stats = await pc.getStats();
+      stats.forEach((report) => {
+        if (report.type === "inbound-rtp") {
+          result[report.kind] = {
+            audioLevel: report.audioLevel,
+            totalAudioEnergy: report.totalAudioEnergy,
+            framesDecoded: report.framesDecoded,
+            framesPerSecond: report.framesPerSecond,
+            jitter: report.jitter,
+            jitterBufferDelay: report.jitterBufferDelay,
+            jitterBufferEmittedCount: report.jitterBufferEmittedCount,
+            bytesReceived: report.bytesReceived,
+          };
+        }
+      });
+      result.receivers.push(...pc.getReceivers().map((receiver) => ({
+        kind: receiver.track.kind,
+        jitterBufferTarget: receiver.jitterBufferTarget,
+        playoutDelayHint: receiver.playoutDelayHint,
+      })));
+    }
+    return result;
+  };
+
+  window.__kwardDebug = () => ({
+    mode,
+    webrtcState,
+    webrtcPath,
+    webrtcAudioState,
+    webrtcAudioPath,
+    webrtcTracks: [webrtcPc, webrtcAudioPc].filter(Boolean)
+      .flatMap((pc) => pc.getReceivers().map((r) => r.track.kind)),
+    frames,
+    audioPackets,
+    audioRms: lastAudioRms,
+    audioState: audioCtx ? audioCtx.state : "none",
+    wsState: ws ? ws.readyState : -1,
+    server: config.server,
+  });
+
+  setupPlayback().then(connect);
+})();
+</script>
+</body>
+</html>

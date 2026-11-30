@@ -1,0 +1,46 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>KWARD codec diag</title>
+<style>
+  body { background: #111; color: #dfe; font: 14px/1.6 ui-monospace, monospace; padding: 12px; }
+  h1 { font-size: 16px; }
+  pre { white-space: pre-wrap; background: #000; padding: 10px; border: 1px solid #333; }
+</style>
+</head>
+<body>
+<h1>KWARD codec diagnostics</h1>
+<pre id="out">running…</pre>
+<script>
+(async () => {
+  const lines = [];
+  const configs = [
+    { codec: "avc1.640028", avc: { format: "annexb" } },
+    { codec: "avc1.4d0028", avc: { format: "annexb" } },
+    { codec: "avc1.42E01E", avc: { format: "annexb" } },
+    { codec: "avc1.42E01E", avc: { format: "avc" } },
+    { codec: "vp09.00.10.08" },
+    { codec: "vp8" },
+    { codec: "av01.0.04M.08" },
+    { codec: "hvc1.1.6.L93.B0" },
+  ];
+  for (const config of configs) {
+    try {
+      const result = await VideoDecoder.isConfigSupported(config);
+      lines.push(`${config.codec} ${config.avc ? config.avc.format : ""} -> ${result.supported}`);
+    } catch (error) {
+      lines.push(`${config.codec} ${config.avc ? config.avc.format : ""} -> ERROR ${error.message}`);
+    }
+  }
+  lines.push(`VideoDecoder exists: ${typeof VideoDecoder !== "undefined"}`);
+  lines.push(`MSE avc1.640028: ${window.MediaSource ? MediaSource.isTypeSupported('video/mp4; codecs="avc1.640028"') : "no MS"}`);
+  lines.push(`MSE avc1.42E01E: ${window.MediaSource ? MediaSource.isTypeSupported('video/mp4; codecs="avc1.42E01E"') : "no MS"}`);
+  lines.push(`MSE vp09: ${window.MediaSource ? MediaSource.isTypeSupported('video/mp4; codecs="vp09.00.10.08"') : "no MS"}`);
+  lines.push(`UA: ${navigator.userAgent}`);
+  document.getElementById("out").textContent = lines.join("\n");
+})();
+</script>
+</body>
+</html>

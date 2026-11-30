@@ -1,0 +1,290 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>KWARD — KDE Wayland remote display for Android and the web</title>
+<meta name="description" content="KWARD turns Android devices and browsers into independent extended displays for KDE Plasma Wayland, with WebRTC/UDP media and a virtual audio device.">
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='14' fill='%230d1b2a'/%3E%3Cpath d='M14 20h22v6H20v12h16v6H14zM38 20h12l-7 12 7 12H38l7-12z' fill='%235eead4'/%3E%3C/svg%3E">
+<style>
+  :root {
+    color-scheme: dark;
+    --bg: #07111d;
+    --bg2: #0b1b2b;
+    --card: rgba(14, 31, 48, .82);
+    --line: #1c3750;
+    --text: #e7f2f8;
+    --muted: #9bb0c2;
+    --accent: #5eead4;
+    --accent2: #8ab4ff;
+    --warn: #ffd479;
+    --radius: 18px;
+  }
+  * { box-sizing: border-box; }
+  html { scroll-behavior: smooth; }
+  body {
+    margin: 0;
+    font: 16px/1.65 ui-sans-serif, system-ui, -apple-system, Segoe UI, Roboto, Helvetica, Arial, "Noto Sans CJK SC", sans-serif;
+    color: var(--text);
+    background:
+      radial-gradient(900px 500px at 10% -10%, rgba(94, 234, 212, .16), transparent 60%),
+      radial-gradient(800px 500px at 100% 0%, rgba(138, 180, 255, .14), transparent 55%),
+      linear-gradient(180deg, #07111d 0%, #081522 45%, #07111d 100%);
+  }
+  a { color: var(--accent); text-decoration: none; }
+  a:hover { text-decoration: underline; }
+  .wrap { width: min(1120px, calc(100% - 40px)); margin: 0 auto; }
+  header {
+    position: sticky; top: 0; z-index: 10;
+    backdrop-filter: blur(14px);
+    background: rgba(7, 17, 29, .72);
+    border-bottom: 1px solid rgba(28, 55, 80, .7);
+  }
+  nav { display: flex; align-items: center; gap: 22px; min-height: 64px; }
+  .brand { font-weight: 800; letter-spacing: .06em; color: var(--text); font-size: 18px; }
+  .brand span { color: var(--accent); }
+  nav .links { display: flex; gap: 18px; margin-left: auto; flex-wrap: wrap; }
+  nav .links a { color: var(--muted); font-size: 14px; }
+  nav .links a:hover { color: var(--text); }
+  .lang { border: 1px solid var(--line); border-radius: 999px; padding: 5px 11px; color: var(--muted) !important; }
+  .hero { padding: 86px 0 54px; }
+  .badges { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 22px; }
+  .badge {
+    font-size: 12px; letter-spacing: .04em; color: var(--muted);
+    border: 1px solid var(--line); background: rgba(13, 27, 42, .8);
+    border-radius: 999px; padding: 5px 10px;
+  }
+  .badge.live { color: var(--accent); border-color: rgba(94, 234, 212, .35); }
+  h1 { font-size: clamp(40px, 7vw, 76px); line-height: 1.02; letter-spacing: -.04em; margin: 0 0 22px; max-width: 900px; }
+  h1 em { font-style: normal; color: var(--accent); }
+  .lede { font-size: clamp(17px, 2.1vw, 21px); color: var(--muted); max-width: 760px; margin: 0 0 30px; }
+  .actions { display: flex; flex-wrap: wrap; gap: 12px; margin-bottom: 44px; }
+  .btn {
+    display: inline-flex; align-items: center; gap: 8px;
+    padding: 11px 18px; border-radius: 10px; font-weight: 700; font-size: 14px;
+    border: 1px solid var(--line); color: var(--text); background: rgba(14, 31, 48, .8);
+  }
+  .btn:hover { text-decoration: none; border-color: #315879; }
+  .btn.primary { background: linear-gradient(135deg, #5eead4, #8ab4ff); color: #04121c; border: 0; }
+  .hero-grid { display: grid; grid-template-columns: 1.25fr .75fr; gap: 20px; align-items: stretch; }
+  .frame {
+    border: 1px solid var(--line); border-radius: var(--radius);
+    background: #050c14; overflow: hidden;
+    box-shadow: 0 24px 70px rgba(0, 0, 0, .35);
+  }
+  .frame img { display: block; width: 100%; height: auto; }
+  .frame .cap { padding: 10px 14px; color: var(--muted); font-size: 12px; border-top: 1px solid var(--line); }
+  .side-card {
+    border: 1px solid var(--line); border-radius: var(--radius);
+    background: var(--card); padding: 22px;
+  }
+  .side-card h3 { margin: 0 0 12px; font-size: 15px; letter-spacing: .02em; }
+  .side-card ul { margin: 0; padding-left: 18px; color: var(--muted); font-size: 14px; }
+  .side-card li { margin: 7px 0; }
+  section { padding: 56px 0; }
+  h2 { font-size: clamp(26px, 4vw, 38px); letter-spacing: -.03em; margin: 0 0 14px; }
+  .section-lede { color: var(--muted); max-width: 720px; margin: 0 0 28px; }
+  .grid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 14px; }
+  .card {
+    border: 1px solid var(--line); border-radius: 14px; padding: 20px;
+    background: var(--card);
+  }
+  .card h3 { margin: 0 0 8px; font-size: 16px; }
+  .card p { margin: 0; color: var(--muted); font-size: 14px; }
+  .kicker { color: var(--accent); font-size: 12px; letter-spacing: .12em; text-transform: uppercase; margin-bottom: 8px; }
+  pre {
+    margin: 0; padding: 18px; overflow: auto; border-radius: 14px;
+    background: #040a11; border: 1px solid var(--line); color: #cfe3ef;
+    font: 13px/1.7 ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  }
+  .two { display: grid; grid-template-columns: 1fr 1fr; gap: 16px; }
+  .download {
+    display: flex; flex-direction: column; gap: 10px; justify-content: space-between;
+    border: 1px solid var(--line); border-radius: 16px; padding: 20px; background: var(--card);
+  }
+  .download h3 { margin: 0; font-size: 18px; }
+  .download p { margin: 4px 0 12px; color: var(--muted); font-size: 14px; }
+  .download .meta { font-size: 12px; color: var(--muted); }
+  .note { color: var(--muted); font-size: 13px; margin-top: 14px; }
+  footer { border-top: 1px solid var(--line); padding: 28px 0 46px; color: var(--muted); font-size: 13px; }
+  footer .row { display: flex; flex-wrap: wrap; gap: 14px; justify-content: space-between; }
+  code { color: #d8f7f1; }
+  @media (max-width: 850px) {
+    .hero-grid, .two, .grid { grid-template-columns: 1fr; }
+    nav .links { display: none; }
+    .hero { padding-top: 56px; }
+  }
+</style>
+</head>
+<body>
+<header>
+  <div class="wrap">
+    <nav>
+      <a class="brand" href="./">KW<span>ARD</span></a>
+      <div class="links">
+        <a href="#features">Features</a>
+        <a href="#architecture">Architecture</a>
+        <a href="#start">Quick start</a>
+        <a href="#downloads">Downloads</a>
+        <a href="https://github.com/bzbk/kward">GitHub</a>
+        <a href="https://gitea.gofor.ltd/GoforStudio/kward">Gitea</a>
+        <a class="lang" href="zh.html">中文</a>
+      </div>
+    </nav>
+  </div>
+</header>
+
+<main>
+  <div class="wrap hero">
+    <div class="badges">
+      <span class="badge live">v0.4.1</span>
+      <span class="badge">KDE Plasma Wayland</span>
+      <span class="badge">WebRTC / UDP</span>
+      <span class="badge">Android + Web</span>
+      <span class="badge">GPL-2.0-or-later</span>
+    </div>
+    <h1>Your KDE desktop.<br>On <em>any screen.</em></h1>
+    <p class="lede">KWARD turns Android tablets and browsers into independent extended displays for KDE Plasma Wayland. Each client gets its own virtual output — not a mirror — with low-latency WebRTC video and a virtual audio device.</p>
+    <div class="actions">
+      <a class="btn primary" href="#downloads">Download clients</a>
+      <a class="btn" href="https://github.com/bzbk/kward">View source on GitHub</a>
+      <a class="btn" href="#start">Build from source</a>
+    </div>
+    <div class="hero-grid">
+      <div class="frame">
+        <img src="screenshots/webrtc-desktop.png" alt="KWARD viewer showing a KDE desktop at 60 fps" loading="eager">
+        <div class="cap">Pure viewer: video only, no HUD or overlays. WebRTC path at 60 fps.</div>
+      </div>
+      <aside class="side-card">
+        <h3>Why KWARD</h3>
+        <ul>
+          <li>One private virtual display per client</li>
+          <li>Separate video and audio WHEP streams</li>
+          <li>Virtual output selectable in KDE audio settings</li>
+          <li>Dynamic PIN pairing and long-lived tokens</li>
+          <li>Host-only admin console</li>
+          <li>AppImage server with bundled MediaMTX</li>
+        </ul>
+      </aside>
+    </div>
+  </div>
+
+  <section id="features">
+    <div class="wrap">
+      <div class="kicker">Features</div>
+      <h2>Built for real extended displays</h2>
+      <p class="section-lede">Not screen mirroring. Not another VNC window. Each client is a real output in Plasma, with its own capture and encoder.</p>
+      <div class="grid">
+        <div class="card"><h3>Independent outputs</h3><p>Every client creates a KWin virtual output. Resolution, frame rate and bitrate are negotiated per client.</p></div>
+        <div class="card"><h3>WebRTC/UDP media</h3><p>H.264 video and Opus audio use two independent WHEP streams. WebSocket carries only control and auth.</p></div>
+        <div class="card"><h3>Low-latency path</h3><p>30-frame GOP, speed-priority VAAPI encoding, 0 ms video playout target and a 20 ms audio target.</p></div>
+        <div class="card"><h3>Virtual audio</h3><p>Select <code>KWARD Virtual Audio</code> as the system output, or capture the default sink or any monitor.</p></div>
+        <div class="card"><h3>Clean viewer</h3><p>The display page has no HUD, buttons or overlays. All settings live on a separate configuration page.</p></div>
+        <div class="card"><h3>Host-only admin</h3><p>Rotate PINs, inspect clients, revoke tokens and switch audio sources from <code>127.0.0.1:8088/admin</code>.</p></div>
+      </div>
+    </div>
+  </section>
+
+  <section id="architecture">
+    <div class="wrap">
+      <div class="kicker">Architecture</div>
+      <h2>One capture, two media paths</h2>
+      <p class="section-lede">Video and audio are intentionally decoupled so audio input cannot stall video rendering.</p>
+      <pre>Client ── register / control ──> Gateway
+                                 ├─ Capture: KWin virtual output → H.264
+                                 │    ├─ ffmpeg video: H.264 copy  → RTSP video path
+                                 │    └─ ffmpeg audio: Pulse → Opus → RTSP audio path
+                                 │         └─ MediaMTX → two WHEP paths → browser
+                                 └─ Fallback: H.264/PCM over WebSocket → WebCodecs/MSE</pre>
+      <p class="note">The AppImage contains the gateway, capture process, web UI and MediaMTX. The host still provides KDE Wayland/KWin, PipeWire, GStreamer/VAAPI and ffmpeg.</p>
+    </div>
+  </section>
+
+  <section id="start">
+    <div class="wrap">
+      <div class="kicker">Quick start</div>
+      <h2>Run the server from source</h2>
+      <div class="two">
+        <div>
+          <pre>git clone https://github.com/bzbk/kward.git
+cd kward
+
+cmake -S server/spike -B server/spike/build
+cmake --build server/spike/build -j4
+
+./electron/scripts/fetch-mediamtx.sh
+python3 server/gateway.py</pre>
+          <p class="note">Tested on Arch Linux. Install PipeWire, GStreamer VAAPI plugins, ffmpeg, CMake, Python and <code>websockets</code> first.</p>
+        </div>
+        <div>
+          <pre># AppImage build
+cd electron
+npm install
+./scripts/fetch-mediamtx.sh
+./scripts/build-gateway.sh
+npx electron-builder --linux AppImage</pre>
+          <p class="note">Or download a prebuilt AppImage from the releases section below.</p>
+        </div>
+      </div>
+      <p class="note">Open <code>http://&lt;server-ip&gt;:8088/config.html</code>, enter the server address and the 6-digit PIN printed by the gateway. Tap the viewer once to enable audio and fullscreen.</p>
+    </div>
+  </section>
+
+  <section id="downloads">
+    <div class="wrap">
+      <div class="kicker">Downloads</div>
+      <h2>Clients</h2>
+      <p class="section-lede">Server and Android client are versioned together. The AppImage is self-contained except for host multimedia dependencies.</p>
+      <div class="two">
+        <div class="download">
+          <div>
+            <h3>KWARD Server</h3>
+            <p>Electron AppImage for KDE Plasma Wayland. Includes gateway, capture, web UI and MediaMTX.</p>
+            <div class="meta">Linux x86_64 · AppImage · ~178 MB · v0.4.1</div>
+          </div>
+          <div class="actions" style="margin:14px 0 0">
+            <a class="btn primary" href="https://github.com/bzbk/kward/releases/latest/download/KWARD-Server-0.4.1-x86_64.AppImage">GitHub download</a>
+            <a class="btn" href="https://gitea.gofor.ltd/GoforStudio/kward/releases">Gitea release</a>
+          </div>
+        </div>
+        <div class="download">
+          <div>
+            <h3>KWARD Android</h3>
+            <p>Android client with WebRTC playback and MSE fallback. Configure the server address and pair once.</p>
+            <div class="meta">Android 5.0+ · APK · ~13 KB · v0.4.1</div>
+          </div>
+          <div class="actions" style="margin:14px 0 0">
+            <a class="btn primary" href="https://github.com/bzbk/kward/releases/latest/download/KWARD-Android-0.4.1.apk">GitHub download</a>
+            <a class="btn" href="https://gitea.gofor.ltd/GoforStudio/kward/releases">Gitea release</a>
+          </div>
+        </div>
+      </div>
+      <p class="note">Android APK is debug-signed for direct installation. Enable “Install unknown apps” for the browser or file manager you use. The server AppImage is not code-signed.</p>
+    </div>
+  </section>
+
+  <section>
+    <div class="wrap">
+      <div class="kicker">Documentation</div>
+      <h2>Learn the internals</h2>
+      <div class="grid">
+        <div class="card"><h3><a href="https://github.com/bzbk/kward/blob/main/docs/ARCHITECTURE.md">Architecture</a></h3><p>Components, virtual output, capture and gateway lifecycle.</p></div>
+        <div class="card"><h3><a href="https://github.com/bzbk/kward/blob/main/docs/WEBRTC.md">WebRTC and audio</a></h3><p>WHEP paths, MediaMTX, virtual audio and fallback behavior.</p></div>
+        <div class="card"><h3><a href="https://github.com/bzbk/kward/blob/main/docs/M1-M2.md">Milestones</a></h3><p>Measured results and implementation history.</p></div>
+      </div>
+    </div>
+  </section>
+</main>
+
+<footer>
+  <div class="wrap row">
+    <div>KWARD · independent implementation · GPL-2.0-or-later</div>
+    <div>
+      <a href="https://github.com/bzbk/kward">GitHub</a> ·
+      <a href="https://gitea.gofor.ltd/GoforStudio/kward">Gitea</a> ·
+      <a href="https://github.com/bzbk/kward/blob/main/LICENSE">License</a>
+    </div>
+  </div>
+</footer>
+</body>
+</html>
