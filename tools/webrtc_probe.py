@@ -19,6 +19,8 @@ async def main() -> None:
     parser.add_argument("--cdp", type=int, default=9228)
     parser.add_argument("--wait", type=float, default=8.0)
     parser.add_argument("--audio", action="store_true")
+    parser.add_argument("--width", type=int, default=0)
+    parser.add_argument("--height", type=int, default=0)
     args = parser.parse_args()
 
     origin = f"http://127.0.0.1:{args.port}"
@@ -60,6 +62,8 @@ async def main() -> None:
       localStorage.setItem('kward.wsPort', {json.dumps(str(args.ws_port))});
       localStorage.setItem('kward.token', {json.dumps(args.token)});
       localStorage.setItem('kward.quality', '70');
+      localStorage.setItem('kward.width', {json.dumps(str(args.width))});
+      localStorage.setItem('kward.height', {json.dumps(str(args.height))});
       localStorage.setItem('kward.fps', '60');
       localStorage.setItem('kward.audio', {json.dumps('1' if args.audio else '0')});
       location.href = '/?v=probe';
