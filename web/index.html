@@ -399,6 +399,15 @@
     return { length, pts, wallUs, flags, data: new Uint8Array(buffer, 21, length) };
   }
 
+  function requestedResolution() {
+    const width = Number(localStorage.getItem("kward.width") || 0);
+    const height = Number(localStorage.getItem("kward.height") || 0);
+    if (width >= 320 && height >= 240) {
+      return { streamWidth: width, streamHeight: height };
+    }
+    return {};
+  }
+
   function sendRegister() {
     if (!ws || ws.readyState !== WebSocket.OPEN) return;
     const display = {
@@ -410,6 +419,7 @@
       audio: config.audio,
       transport: mode === "webrtc" ? "webrtc" : (mode === "mse" ? "mse" : "webcodecs"),
       orientation: screen.orientation ? screen.orientation.type : null,
+      ...requestedResolution(),
     };
     ws.send(JSON.stringify({ t: "register", display }));
   }
