@@ -41,6 +41,9 @@
   .pin-row { display: flex; gap: 10px; }
   .pin-row input { flex: 1; }
   .pin-row button { width: 120px; margin-top: 0; }
+  .resolution-row { display: flex; align-items: center; gap: 8px; margin-top: 8px; }
+  .resolution-row input { width: 100%; }
+  .resolution-row span { color: #7f9a94; }
 </style>
 </head>
 <body>
@@ -66,6 +69,23 @@
   <label for="fps">最大帧率</label>
   <select id="fps"><option value="60">60 fps</option><option value="30">30 fps</option></select>
 
+  <label for="resolution">分辨率</label>
+  <select id="resolution">
+    <option value="auto">自动（跟随客户端屏幕）</option>
+    <option value="1280x720">1280 × 720</option>
+    <option value="1920x1080">1920 × 1080</option>
+    <option value="1920x1200">1920 × 1200</option>
+    <option value="2560x1600">2560 × 1600</option>
+    <option value="3840x2160">3840 × 2160</option>
+    <option value="custom">自定义</option>
+  </select>
+  <div id="customResolution" class="resolution-row" style="display:none">
+    <input id="customWidth" type="number" inputmode="numeric" min="320" max="3840" step="2" placeholder="宽">
+    <span>×</span>
+    <input id="customHeight" type="number" inputmode="numeric" min="240" max="2160" step="2" placeholder="高">
+  </div>
+  <div class="hint">这是虚拟显示器的实际分辨率；与客户端屏幕比例不一致时会留黑边或缩放。4K 需要更高的编码性能。</div>
+
   <label class="check"><input id="audio" type="checkbox" checked> 传输桌面音频</label>
 
   <button id="connect" class="primary">连接（纯净画面）</button>
@@ -82,6 +102,10 @@
   const qualityInput = $("quality");
   const qualityLabel = $("qualityLabel");
   const fpsSelect = $("fps");
+  const resolutionSelect = $("resolution");
+  const customResolution = $("customResolution");
+  const customWidth = $("customWidth");
+  const customHeight = $("customHeight");
   const audioInput = $("audio");
   const statusBox = $("status");
   const authState = $("authState");
@@ -91,7 +115,51 @@
   qualityInput.value = localStorage.getItem("kward.quality") || "75";
   qualityLabel.textContent = qualityInput.value;
   fpsSelect.value = localStorage.getItem("kward.fps") || "60";
+  const savedResolution = localStorage.getItem("kward.resolution") || "auto";
+  if (savedResolution === "custom" || savedResolution.includes("x")) {
+    if (savedResolution === "custom") {
+      resolutionSelect.value = "custom";
+      customWidth.value = localStorage.getItem("kward.width") || "";
+      customHeight.value = localStorage.getItem("kward.height") || "";
+    } else if ([...resolutionSelect.options].some((option) => option.value === savedResolution)) {
+      resolutionSelect.value = savedResolution;
+    } else {
+      resolutionSelect.value = "custom";
+      const [savedWidth, savedHeight] = savedResolution.split("x");
+      customWidth.value = savedWidth || "";
+      customHeight.value = savedHeight || "";
+    }
+  } else {
+    resolutionSelect.value = "auto";
+  }
   audioInput.checked = localStorage.getItem("kward.audio") !== "0";
+
+  function updateCustomResolution() {
+    customResolution.style.display = resolutionSelect.value === "custom" ? "flex" : "none";
+  }
+  updateCustomResolution();
+  resolutionSelect.addEventListener("change", updateCustomResolution);
+
+  function selectedResolution() {
+    if (resolutionSelect.value === "auto") return { value: "auto", width: 0, height: 0 };
+    let width;
+    let height;
+    if (resolutionSelect.value === "custom") {
+      width = Math.round(Number(customWidth.value));
+      height = Math.round(Number(customHeight.value));
+      if (!Number.isFinite(width) || !Number.isFinite(height) || width < 320 || height < 240) {
+        throw new Error("自定义分辨率至少为 320 × 240");
+      }
+      if (width > 3840 || height > 2160) {
+        throw new Error("自定义分辨率最大为 3840 × 2160");
+      }
+    } else {
+      [width, height] = resolutionSelect.value.split("x").map(Number);
+    }
+    width = width - (width % 2);
+    height = height - (height % 2);
+    return { value: `${width}x${height}`, width, height };
+  }
 
   function status(message, error = false) {
     statusBox.textContent = message;
@@ -158,6 +226,10 @@
       localStorage.setItem("kward.server", server);
       localStorage.setItem("kward.quality", qualityInput.value);
       localStorage.setItem("kward.fps", fpsSelect.value);
+      const resolution = selectedResolution();
+      localStorage.setItem("kward.resolution", resolution.value);
+      localStorage.setItem("kward.width", String(resolution.width));
+      localStorage.setItem("kward.height", String(resolution.height));
       localStorage.setItem("kward.audio", audioInput.checked ? "1" : "0");
       const params = new URLSearchParams({
         token,
