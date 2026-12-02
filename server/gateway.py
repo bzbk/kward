@@ -53,6 +53,8 @@ AUDIO_CHUNK_BYTES = AUDIO_RATE * AUDIO_CHANNELS * 2 * 20 // 1000  # 20 ms
 
 MAX_STREAM_WIDTH = 2560
 MAX_STREAM_HEIGHT = 1600
+MAX_CUSTOM_WIDTH = 3840
+MAX_CUSTOM_HEIGHT = 2160
 HEADER = struct.Struct("<IQQB")
 
 CONFIG_DIR = Path(os.environ.get("KWARD_CONFIG_DIR", Path.home() / ".config" / "kward"))
@@ -298,6 +300,13 @@ def even(value: int) -> int:
 
 
 def compute_stream_size(display: dict) -> tuple[int, int]:
+    requested_width = int(display.get("streamWidth") or 0)
+    requested_height = int(display.get("streamHeight") or 0)
+    if requested_width >= 320 and requested_height >= 240:
+        width = even(clamp(requested_width, 320, MAX_CUSTOM_WIDTH))
+        height = even(clamp(requested_height, 240, MAX_CUSTOM_HEIGHT))
+        return width, height
+
     css_width = clamp(int(display.get("width") or 0), 320, 3840)
     css_height = clamp(int(display.get("height") or 0), 240, 2160)
     dpr = clamp(float(display.get("dpr") or 1.0), 1.0, 3.0)
@@ -310,7 +319,7 @@ def compute_stream_size(display: dict) -> tuple[int, int]:
 def compute_bitrate(width: int, height: int, quality: int) -> int:
     base = 2000 + 160 * quality
     scale = max(0.3, (width * height) / (1920 * 1200))
-    return clamp(int(base * scale), 2500, 20000)
+    return clamp(int(base * scale), 2500, 30000)
 
 
 class Client:
