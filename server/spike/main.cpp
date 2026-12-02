@@ -455,7 +455,7 @@ int main(int argc, char **argv)
         g_width,
         g_height,
         wl_fixed_from_double(1.0),
-        4 /* metadata cursor */);
+        2 /* embedded cursor: KWin renders the pointer into the stream */);
     if (!g_stream) {
         std::fprintf(stderr, "[kward] failed to request virtual output\n");
         return 3;
